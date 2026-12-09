@@ -1,0 +1,126 @@
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1
+      interval: 5s
+      retries: 20
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        T="/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092"
+        WANT=3
+
+        # шаг 1: создать топик, если его нет
+        $$T --create --if-not-exists --topic orders --partitions $$WANT --replication-factor 1
+
+        # шаг 2: узнать, сколько партиций сейчас
+        CURRENT=$$($$T --describe --topic orders | grep -o 'PartitionCount: [0-9]*' | cut -d' ' -f2)
+
+        # шаг 3: если CURRENT меньше WANT, выполнить --alter
+        if [ "$$CURRENT" -lt "$$WANT" ]; then
+          $$T --alter --topic orders --partitions $$WANT
+        fi
+
+        # шаг 4: если партиций больше, чем нужно
+        if [ "$$CURRENT" -gt "$$WANT" ]; then
+          $$T --alter --topic orders --partitions $$WANT || echo "отказано"
+        fi
+
+  user-service:
+    build: ./user-service
+    ports: ["8000:8000"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: orders
+      INSTANCE_NAME: user-service
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  picker-service:
+    build: ./picker-service
+    ports: ["8001:8001"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: orders
+      KAFKA_GROUP_ID: pickers
+      INSTANCE_NAME: picker-1
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  picker-service-2:
+    build: ./picker-service
+    ports: ["8002:8001"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: orders
+      KAFKA_GROUP_ID: pickers
+      INSTANCE_NAME: picker-2
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  picker-service-3:
+    build: ./picker-service
+    ports: ["8003:8001"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: orders
+      KAFKA_GROUP_ID: pickers
+      INSTANCE_NAME: picker-2
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui
+    ports: ["8080:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter
+    command: ["--kafka.server=kafka:9092"]
+    ports: ["9308:9308"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana
+    ports: ["3000:3000"]
