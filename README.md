@@ -49,7 +49,7 @@ picker-service (порт 8001). Читает топик **группой пот�
 
 Партиции распределись между сборщиками:
 ![dfdfds](images/Screenshot_8.png)
-![dfdfds](Screenshot_9.png)
+![dfdfds](images/Screenshot_9.png)
 
 Добавил еще два сборщика:
 ![ldjf](images/Screenshot_10.png)
@@ -66,7 +66,7 @@ picker-service (порт 8001). Читает топик **группой пот�
 ![kdfj](images/бурмалда.gif)
 
 Пока сборщик выключен, посмотрел отставание группы (команда только читает состояние, ничего не меняет):
-![dkf](imagesScreenshot_14.png)
+![dkf](images/Screenshot_14.png)
 Количество `LAG` совпадает с количеством отправленных заказов.
 
 Запустил заново:
